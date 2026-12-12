@@ -10,7 +10,8 @@
     "@types/bun": "latest"
   },
   "dependencies": {
-    "@repo/redis": "workspace:*"
+    "@repo/redis": "workspace:*",
+    "bullmq": "6.7.13"
   },
   "peerDependencies": {
     "typescript": "^7"
