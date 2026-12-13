@@ -1,5 +1,6 @@
 import { taskWorker } from "./taskWorker";
 import "./queueEvents"
+import "./flowWorker"
 import { queueEvents } from "./queueEvents";
 import { redis } from "@repo/redis";
 
