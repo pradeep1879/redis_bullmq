@@ -1,5 +1,6 @@
 import express, { type Request, type Response } from 'express'
 import { taskQueue } from './taskQueue';
+import { createTaskFlow } from './taskFlow';
 
 const app = express();
 
@@ -69,6 +70,19 @@ app.get("/api/v1/queue/stats", async (req: Request, res: Response) => {
   );
 
   res.json(counts);
+});
+
+
+app.post("/api/v1/report", async (req: Request, res: Response) => {
+  const { reportId } = req.body;
+
+  const flow = await createTaskFlow(reportId);
+
+  res.status(202).json({
+    jobId: flow.job.id,
+    reportId,
+    status: "queued",
+  });
 });
 
 
