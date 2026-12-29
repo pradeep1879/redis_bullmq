@@ -1,159 +1,116 @@
-# Turborepo starter
+# mini-devin
 
-This Turborepo starter is maintained by the Turborepo core team.
+Distributed task processing demo built as a Turborepo monorepo with Bun, Express, BullMQ, and Redis.
 
-## Using this example
+## What's inside
 
-Run the following command:
+### Apps
+
+- `apps/api` — Express HTTP server. Accepts task creation requests (`POST /api/v1/task`) and task status lookups (`GET /api/v1/:taskId/task`). Stores task metadata in Redis and enqueues jobs for processing. Exposes `GET /health`.
+- `apps/worker` — Job processor that consumes tasks from Redis queues (`agent:waiting` → `agent:processing`) and executes them with idempotency, lease renewal, and graceful shutdown. Also includes BullMQ workers for `agent-task` and `report-task` queues plus recovery/DLQ/lease scripts.
+- `apps/architecture` — Architecture documentation and diagrams.
+
+### Packages
+
+- `@repo/redis` — Shared Redis client wrapper (`ioredis`).
+- `@repo/ui` — Shared React component library.
+- `@repo/eslint-config` — ESLint configurations (Next.js, React).
+- `@repo/typescript-config` — Shared TypeScript config templates.
+
+## Getting started
+
+Requires [Bun](https://bun.com) (v1.4.4+) and a running Redis instance.
+
+### Install dependencies
 
 ```sh
-npx create-turbo@latest
+bun install
 ```
 
-## What's inside?
+### Configure
 
-This Turborepo includes the following packages/apps:
+Set the following environment variables (there is no `.env.example` committed, so create your own `.env` or export them in your shell):
 
-### Apps and Packages
+| Variable | Description |
+|----------|-------------|
+| `PORT` | Port for the API server (`process.env.PORT`) |
+| `REDIS_URL` | Redis connection URL (e.g. `redis://localhost:6379`) |
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `@next/eslint-plugin-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+### Run everything
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+Start both the API and worker in development mode:
 
-### Utilities
+```sh
+bun run dev
+```
 
-This Turborepo has some additional tools already setup for you:
+This runs `turbo run dev` across the workspaces (`turbo.json` defines `dev` as a persistent, uncached task).
 
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
+### Run a single app
+
+```sh
+# API only
+npx turbo run dev --filter=api
+
+# Worker only
+npx turbo run dev --filter=worker
+```
+
+### Type check
+
+```sh
+bun run check-types
+```
+
+### Lint
+
+```sh
+bun run lint
+```
 
 ### Build
 
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
 ```sh
-cd my-turborepo
-turbo build
+bun run build
 ```
 
-Without global `turbo`, use your package manager:
+### Format
 
 ```sh
-cd my-turborepo
-npx turbo build
-bun exec turbo build
-bun exec turbo build
+bun run format
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+## How it works
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+1. **Client sends a task** → `POST /api/v1/task` with `{ prompt, taskType? }`.
+2. **API stores the task** in Redis under `task:<id>` with status `pending` and pushes the id to the `agent:waiting` list.
+3. **Worker picks up the task** using `BLMOVE` from `agent:waiting` to `agent:processing`, then runs it through `processTask` with idempotency guards and lease renewal.
+4. **Task completes** → status is updated to `completed` in Redis.
+5. **Query status** → `GET /api/v1/:taskId/task` returns the stored task record.
 
-```sh
-turbo build --filter=docs
+BullMQ is also wired up (`agent-task` and `report-task` queues) for flow-based report generation with child jobs (`analyze-frontend`, `analyze-backend`, `analyze-database`).
+
+## Project layout
+
+```
+mini-devin/
+├── apps/
+│   ├── api/           # Express API server
+│   ├── worker/        # BullMQ / Redis job processor
+│   └── architecture/  # Architecture docs & diagrams
+├── packages/
+│   ├── @repo/redis/        # Redis client wrapper
+│   ├── @repo/ui/           # React component library
+│   ├── @repo/eslint-config/# ESLint configs
+│   └── @repo/typescript-config/ # TS config templates
+├── turbo.json             # Turborepo pipeline config
+├── package.json           # Root workspace config
+└── README.md
 ```
 
-Without global `turbo`:
+## Learn more
 
-```sh
-npx turbo build --filter=docs
-bun exec turbo build --filter=docs
-bun exec turbo build --filter=docs
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo dev
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo dev
-bun exec turbo dev
-bun exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-bun exec turbo dev --filter=web
-bun exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-bun exec turbo login
-bun exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-bun exec turbo link
-bun exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+- [Turborepo](https://turborepo.dev/)
+- [BullMQ](https://docs.bullmq.io/)
+- [Bun](https://bun.com/)
+- [Express](https://expressjs.com/)
